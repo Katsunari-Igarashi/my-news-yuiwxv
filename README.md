@@ -1,0 +1,33 @@
+# My News
+
+NewsPicksのPICK履歴から分析した好みで、複数媒体のRSSを並べ替えるWebアプリ。Python標準ライブラリのみで動き、有料APIは使いません。
+
+## しくみ
+
+- `build.py` がRSSを取得し、`site/`（`index.html` + `news.json`）を書き出す
+- GitHub Actions（`.github/workflows/build.yml`）が30分ごとに `build.py` を実行し、GitHub Pages に公開
+- 👍 / 👎 / 🔖 と既読は **各端末のブラウザ（localStorage）** に保存され、採点もブラウザで行う
+- 検索エンジン除け: 全ページに `noindex`
+
+## ローカルで確認
+
+```bash
+cd "/Users/katsu/Library/Mobile Documents/com~apple~CloudDocs/Claude Master/my-news" && python3 server.py
+```
+
+http://127.0.0.1:8787 を開く（ローカルでは15分キャッシュで都度取得）。
+
+## 使い方
+
+- **おすすめ**: 好みのスコア順（関連の薄い記事は非表示、チェックで切替）
+- **新着**: 時系列
+- **あとで読む**: 🔖した記事
+- 👍 / 👎 / 🔖: 記事に含まれるキーワードと媒体の重みを学習し、すぐ並びに反映（🔖は👍の半分の強さの好反応）
+- 「更新」: 最新の `news.json` を読み直す
+
+## カスタマイズ
+
+`config.json` を編集して push すると、次のビルドから反映。
+- `feeds`: 媒体の追加・削除、`bonus` で媒体ごとの加点
+- `categories`: テーマごとのキーワードと重み
+- `mute_keywords`: 下げたい話題

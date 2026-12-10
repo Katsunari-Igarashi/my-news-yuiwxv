@@ -1,0 +1,36 @@
+{
+  "port": 8787,
+  "cache_minutes": 15,
+  "feeds": [
+    {"name": "ITmedia ビジネス", "url": "https://rss.itmedia.co.jp/rss/2.0/business.xml", "bonus": 1},
+    {"name": "ITmedia NEWS", "url": "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml", "bonus": 0},
+    {"name": "東洋経済", "url": "https://toyokeizai.net/list/feed/rss", "bonus": 1},
+    {"name": "プレジデント", "url": "https://president.jp/list/rss", "bonus": 1},
+    {"name": "Business Insider", "url": "https://www.businessinsider.jp/feed/index.xml", "bonus": 1},
+    {"name": "ダイヤモンド", "url": "https://diamond.jp/list/feed/rss/dol", "bonus": 1},
+    {"name": "ダイヤモンド・チェーンストア", "url": "https://diamond-rm.net/feed/", "bonus": 2},
+    {"name": "NHK 経済", "url": "https://www3.nhk.or.jp/rss/news/cat5.xml", "bonus": 0},
+    {"name": "文春オンライン", "url": "https://bunshun.jp/list/feed/rss", "bonus": 0},
+    {"name": "現代ビジネス", "url": "https://gendai.media/list/feed/rss", "bonus": 0},
+    {"name": "FASHIONSNAP", "url": "https://www.fashionsnap.com/rss.xml", "bonus": 0},
+    {"name": "note #起業", "url": "https://note.com/hashtag/%E8%B5%B7%E6%A5%AD/rss", "bonus": 0},
+    {"name": "PR TIMES", "url": "https://prtimes.jp/index.rdf", "bonus": -2},
+    {"name": "Google News: 外食", "url": "https://news.google.com/rss/search?q=%E5%A4%96%E9%A3%9F+when:2d&hl=ja&gl=JP&ceid=JP:ja", "bonus": 1},
+    {"name": "Google News: スタートアップ", "url": "https://news.google.com/rss/search?q=%E3%82%B9%E3%82%BF%E3%83%BC%E3%83%88%E3%82%A2%E3%83%83%E3%83%97+%E8%B3%87%E9%87%91%E8%AA%BF%E9%81%94+when:2d&hl=ja&gl=JP&ceid=JP:ja", "bonus": 0},
+    {"name": "Google News: 店舗DX", "url": "https://news.google.com/rss/search?q=%E5%BA%97%E8%88%97+DX+when:3d&hl=ja&gl=JP&ceid=JP:ja", "bonus": 1}
+  ],
+  "categories": {
+    "飲食・外食": {"weight": 3, "keywords": ["飲食", "外食", "レストラン", "ラーメン", "居酒屋", "焼肉", "カフェ", "コーヒー", "スタバ", "スターバックス", "マクドナルド", "すき家", "吉野家", "サイゼリヤ", "回転寿司", "スシロー", "くら寿司", "鳥貴族", "ガスト", "すかいらーく", "丸亀", "フードテック", "食品", "メニュー", "モバイルオーダー", "ワイン", "ベーカリー", "テイクアウト", "デリバリー", "フードデリバリー"]},
+    "小売・流通": {"weight": 3, "keywords": ["小売", "コンビニ", "セブン", "ローソン", "ファミマ", "ファミリーマート", "スーパー", "ドラッグストア", "ユニクロ", "ニトリ", "無印", "ドンキ", "イオン", "百貨店", "EC", "通販", "アマゾン", "Amazon", "楽天", "チェーン", "店舗", "D2C", "無人販売", "ワークマン", "ZOZO"]},
+    "起業・スタートアップ": {"weight": 3, "keywords": ["起業", "スタートアップ", "創業", "創業者", "ベンチャー", "資金調達", "IPO", "上場", "ユニコーン", "VC", "連続起業家", "新規事業", "事業売却", "M&A"]},
+    "経営・リーダーシップ": {"weight": 2, "keywords": ["経営", "社長", "CEO", "経営者", "リーダー", "組織", "マネジメント", "戦略", "人材", "採用", "後継者", "働き方", "決算", "業績", "下方修正", "倒産", "破綻"]},
+    "マーケ・ブランド": {"weight": 2, "keywords": ["マーケティング", "マーケ", "ブランド", "広告", "SNS", "インスタ", "TikTok", "集客", "ファン", "ヒット商品", "値上げ", "値下げ", "サブスク"]},
+    "AI・テック": {"weight": 2, "keywords": ["AI", "生成AI", "ChatGPT", "OpenAI", "Claude", "Gemini", "LLM", "アップル", "Apple", "iPhone", "グーグル", "Google", "テスラ", "マスク", "メタ", "Notion", "DX", "デジタル化", "SaaS", "キャッシュレス", "決済", "ロボット", "自動化"]},
+    "経済・マクロ": {"weight": 1, "keywords": ["円安", "円高", "インフレ", "物価", "金利", "日銀", "株価", "日経平均", "GDP", "賃上げ", "NISA"]},
+    "観光・街・不動産": {"weight": 1, "keywords": ["インバウンド", "観光", "ホテル", "旅行", "再開発", "不動産", "Airbnb", "星野リゾート"]},
+    "ファッション": {"weight": 1, "keywords": ["ファッション", "アパレル", "スニーカー", "SHEIN"]},
+    "スポーツ・エンタメ": {"weight": 1, "keywords": ["大谷", "F1", "ゲームビジネス", "エンタメ"]}
+  },
+  "format_bonus": {"keywords": ["【解説】", "【図解】", "【3分解説】", "【直撃】", "【決算解説】", "【超図解】", "なぜ", "ワケ", "理由", "舞台裏", "の正体"], "weight": 1},
+  "mute_keywords": ["死去", "訃報", "殺人", "逮捕", "容疑者", "芸能", "不倫", "占い", "星座"]
+}

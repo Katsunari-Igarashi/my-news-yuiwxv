@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cut">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My News">
+<meta name="theme-color" content="#f6f5f1">
+<title>My News</title>
+<style>
+:root{
+  --bg:#f6f5f1; --card:#fff; --ink:#1c1b19; --sub:#6b6860; --line:#e4e1d8;
+  --accent:#0d6b5f; --accent-soft:#e1efec; --warn:#b3412e; --chip:#ecebe5;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#151514; --card:#1e1e1c; --ink:#ecebe6; --sub:#9a978e; --line:#2e2d2a;
+    --accent:#5cc2b0; --accent-soft:#1f3532; --warn:#e07a63; --chip:#2a2927; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.5}
+header{position:sticky;top:0;padding-top:env(safe-area-inset-top);z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+.top{display:flex;align-items:center;gap:12px;padding:14px 0 8px}
+h1{font-size:20px;margin:0;letter-spacing:.02em}
+.meta{color:var(--sub);font-size:12px;margin-left:auto;text-align:right}
+button{font:inherit;cursor:pointer}
+.icon-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:13px}
+.tabs{display:flex;gap:4px;padding-bottom:8px}
+.tab{border:0;background:none;color:var(--sub);padding:6px 12px;border-radius:999px;font-size:14px}
+.tab.on{background:var(--ink);color:var(--bg)}
+.tools{display:flex;gap:8px;padding-bottom:10px;align-items:center}
+input[type=search]{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:8px;padding:7px 10px;font-size:14px}
+label.tog{font-size:12px;color:var(--sub);display:flex;gap:4px;align-items:center;white-space:nowrap}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+.chip{border:0;background:var(--chip);color:var(--ink);border-radius:999px;padding:4px 11px;font-size:12px;white-space:nowrap}
+.chip.on{background:var(--accent);color:#fff}
+.chip small{opacity:.7;margin-left:3px}
+main{padding:12px 0 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.card.read{opacity:.55}
+.row1{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--sub)}
+.cat{color:var(--accent);background:var(--accent-soft);border-radius:4px;padding:0 6px;font-weight:600}
+.score{margin-left:auto;font-variant-numeric:tabular-nums}
+.title{display:block;color:var(--ink);text-decoration:none;font-weight:650;font-size:16px;margin:4px 0 2px}
+.title:hover{text-decoration:underline}
+.sum{font-size:13px;color:var(--sub);margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row2{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.kw{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.acts{margin-left:auto;display:flex;gap:4px}
+.act{border:1px solid var(--line);background:none;border-radius:8px;padding:2px 8px;font-size:14px;color:var(--sub)}
+.act.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.act.down.on{background:transparent;border-color:var(--warn);color:var(--warn)}
+.empty,.err{color:var(--sub);text-align:center;padding:40px 0;font-size:14px}
+.err{padding:0 0 10px;font-size:12px;text-align:left}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>My News</h1>
+      <div class="meta" id="meta">読み込み中…</div>
+      <button class="icon-btn" id="refresh" title="最新を読み込み">更新</button>
+    </div>
+    <div class="tabs">
+      <button class="tab on" data-tab="rec">おすすめ</button>
+      <button class="tab" data-tab="new">新着</button>
+      <button class="tab" data-tab="saved">あとで読む</button>
+    </div>
+    <div class="tools">
+      <input type="search" id="q" placeholder="キーワードで絞り込み">
+      <label class="tog"><input type="checkbox" id="hideLow" checked>関連の薄い記事を隠す</label>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="err" id="err"></div>
+  <div id="list"></div>
+</main>
+<script>
+// 記事は news.json（サーバー/Actionsが定期生成）、評価はこの端末の localStorage に保存し、採点はブラウザで行う
+const S = { data:null, items:[], tab:'rec', cat:'すべて', q:'', hideLow:true };
+const $ = s => document.querySelector(s);
+const FB_KEY = 'mynews.feedback.v1';
+const SAVE_SIGNAL = 0.5;  // 「あとで読む」は👍(1.0)より弱めの好反応
+
+function loadFb(){
+  try { const f = JSON.parse(localStorage.getItem(FB_KEY)); if (f && f.votes) return f; } catch(e) {}
+  return {votes:{}, saved:{}, read:{}};
+}
+let FB = loadFb();
+function saveFb(){
+  // 既読は直近2000件だけ残す
+  const r = Object.entries(FB.read);
+  if (r.length > 2000) FB.read = Object.fromEntries(r.sort((a,b)=>b[1].localeCompare(a[1])).slice(0,2000));
+  localStorage.setItem(FB_KEY, JSON.stringify(FB));
+}
+
+function kwRegex(k){
+  const e = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return /^[A-Za-z0-9&]+$/.test(k) ? new RegExp('(?<![A-Za-z])' + e + '(?![A-Za-z])', 'i') : new RegExp(e);
+}
+
+function signals(){
+  return [
+    ...Object.values(FB.votes).map(v => [v.title, v.source||'', v.vote > 0 ? 1 : -1]),
+    ...Object.values(FB.saved).map(v => [v.title||'', v.source||'', SAVE_SIGNAL]),
+  ];
+}
+
+function score(){
+  const d = S.data, sig = signals(), adj = {}, srcPref = {};
+  const pats = Object.values(d.categories).flatMap(c => c.keywords).map(k => [k, kwRegex(k)]);
+  for (const [title, source, delta] of sig) {
+    for (const [k, p] of pats) if (p.test(title)) adj[k] = (adj[k]||0) + delta;
+    srcPref[source] = (srcPref[source]||0) + delta;
+  }
+  for (const k in adj) adj[k] = Math.max(-3, Math.min(3, adj[k] * 0.5));
+  const now = Date.now();
+  S.items = d.items.map(it => {
+    let sc = 0, best = null, bestS = -Infinity, matched = [];
+    for (const [name, hit] of Object.entries(it.cats)) {
+      const s = d.categories[name].weight * Math.min(hit.length, 2) + hit.reduce((a,k) => a + (adj[k]||0), 0);
+      sc += s; matched.push(...hit);
+      if (s > bestS) { bestS = s; best = name; }
+    }
+    if (it.fmt) sc += d.format_weight;
+    if (it.mute) sc -= 5;
+    sc += it.fb;
+    sc += Math.max(-2, Math.min(2, (srcPref[it.source]||0) * 0.3));
+    let age_h = null;
+    if (it.date) { age_h = Math.max(0, (now - Date.parse(it.date)) / 36e5); sc -= Math.log1p(age_h / 12); }
+    return {...it, score: Math.round(sc*100)/100, category: best || 'その他',
+      matched: [...new Set(matched)].sort().slice(0,6), age_h,
+      vote: FB.votes[it.link]?.vote || 0, saved: !!FB.saved[it.link], read: !!FB.read[it.link]};
+  }).sort((a,b) => b.score - a.score);
+}
+
+async function load(){
+  $('#meta').textContent = '読み込み中…';
+  try {
+    const r = await fetch('news.json?t=' + Date.now(), {cache:'no-store'});
+    S.data = await r.json();
+  } catch(e) { $('#meta').textContent = '読み込み失敗'; return; }
+  score();
+  const t = new Date(S.data.fetched_at);
+  $('#meta').textContent = `${S.items.length}件 · ${t.toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})} 取得`;
+  $('#err').textContent = S.data.errors.length ? '取得失敗: ' + S.data.errors.map(e=>e.feed).join('、') : '';
+  render();
+}
+
+function ago(h){
+  if (h == null) return '';
+  if (h < 1) return Math.max(1, Math.round(h*60)) + '分前';
+  if (h < 24) return Math.round(h) + '時間前';
+  return Math.round(h/24) + '日前';
+}
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function savedList(){
+  const live = new Map(S.items.map(x => [x.link, x]));
+  return Object.values(FB.saved).sort((a,b) => (b.at||'').localeCompare(a.at||''))
+    .map(s => live.get(s.link) || {...s, saved:true, category:'', matched:[], summary:'', score:null, age_h:null,
+      vote: FB.votes[s.link]?.vote || 0, read: !!FB.read[s.link]});
+}
+
+function visible(){
+  if (!S.data) return [];
+  let xs = S.items;
+  if (S.tab === 'saved') {
+    xs = savedList();
+  } else {
+    xs = xs.filter(x => x.vote >= 0);
+    if (S.hideLow && S.tab === 'rec') xs = xs.filter(x => x.score > 0);
+    if (S.tab === 'new') xs = [...xs].sort((a,b) => (b.date||'').localeCompare(a.date||''));
+  }
+  if (S.cat !== 'すべて') xs = xs.filter(x => x.category === S.cat);
+  if (S.q) { const q = S.q.toLowerCase(); xs = xs.filter(x => (x.title + (x.summary||'') + x.source).toLowerCase().includes(q)); }
+  return xs;
+}
+
+function renderChips(){
+  const base = S.items.filter(x => x.vote >= 0 && (!S.hideLow || S.tab !== 'rec' || x.score > 0));
+  const counts = {};
+  base.forEach(x => counts[x.category] = (counts[x.category]||0) + 1);
+  const cats = ['すべて', ...[...Object.keys(S.data.categories), 'その他'].filter(c => counts[c])];
+  $('#chips').innerHTML = cats.map(c =>
+    `<button class="chip ${c===S.cat?'on':''}" data-cat="${esc(c)}">${esc(c)}<small>${c==='すべて'?base.length:counts[c]}</small></button>`).join('');
+}
+
+function render(){
+  renderChips();
+  const xs = visible().slice(0, 200);
+  $('#list').innerHTML = xs.length ? xs.map(x => `
+    <article class="card ${x.read?'read':''}" data-link="${esc(x.link)}">
+      <div class="row1">
+        ${x.category ? `<span class="cat">${esc(x.category)}</span>` : ''}
+        <span>${esc(x.source||'')}</span><span>${ago(x.age_h)}</span>
+        ${x.score!=null ? `<span class="score" title="おすすめ度">${x.score.toFixed(1)}</span>` : ''}
+      </div>
+      <a class="title" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a>
+      ${x.summary ? `<p class="sum">${esc(x.summary)}</p>` : ''}
+      <div class="row2">
+        ${(x.matched||[]).map(k => `<span class="kw">${esc(k)}</span>`).join('')}
+        <span class="acts">
+          <button class="act ${x.vote>0?'on':''}" data-act="up" title="好き（似た記事を上位に）">👍</button>
+          <button class="act down ${x.vote<0?'on':''}" data-act="down" title="興味なし（似た記事を下位に）">👎</button>
+          <button class="act ${x.saved?'on':''}" data-act="save" title="あとで読む">🔖</button>
+        </span>
+      </div>
+    </article>`).join('') : `<div class="empty">該当する記事はありません</div>`;
+}
+
+$('#list').addEventListener('click', e => {
+  const card = e.target.closest('.card'); if (!card) return;
+  const link = card.dataset.link;
+  const it = S.items.find(x => x.link === link) || FB.saved[link];
+  if (!it) return;
+  const at = new Date().toISOString();
+  const meta = {title:it.title, source:it.source, at};
+  if (e.target.closest('a.title')) { FB.read[link] = at; saveFb(); card.classList.add('read'); return; }
+  const a = e.target.closest('.act'); if (!a) return;
+  if (a.dataset.act === 'save') {
+    if (FB.saved[link]) delete FB.saved[link]; else FB.saved[link] = {...meta, link};
+  } else {
+    const v = a.dataset.act === 'up' ? 1 : -1;
+    if ((FB.votes[link]?.vote || 0) === v) delete FB.votes[link]; else FB.votes[link] = {...meta, vote:v};
+  }
+  saveFb();
+  score(); render();   // 学習結果を反映して並べ直す
+});
+
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t===b));
+  S.tab = b.dataset.tab; S.cat = 'すべて'; render();
+});
+$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { S.cat = c.dataset.cat; render(); } });
+$('#q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
+$('#hideLow').onchange = e => { S.hideLow = e.target.checked; render(); };
+$('#refresh').onclick = () => load();
+document.addEventListener('visibilitychange', () => {
+  // アプリに戻ってきたら、30分以上前のデータなら読み直す
+  if (!document.hidden && S.data && Date.now() - Date.parse(S.data.fetched_at) > 30*60e3) load();
+});
+load();
+</script>
+</body>
+</html>
