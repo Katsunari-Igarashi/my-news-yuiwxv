@@ -144,7 +144,7 @@ def build_payload(cfg):
             if hit:
                 hits[name] = hit
         out.append({
-            "title": it["title"], "link": it["link"], "summary": it["summary"],
+            "title": it["title"], "link": it["link"],
             "source": it["source"], "date": it["date"], "fb": it["feed_bonus"],
             "cats": hits,
             "fmt": 1 if any(p.search(it["title"]) for p in fmt) else 0,
