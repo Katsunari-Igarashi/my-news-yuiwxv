@@ -88,6 +88,8 @@ const S = { data:null, items:[], tab:'rec', cat:'すべて', q:'', hideLow:true 
 const $ = s => document.querySelector(s);
 const FB_KEY = 'mynews.feedback.v1';
 const SAVE_SIGNAL = 0.5;  // 「あとで読む」は👍(1.0)より弱めの好反応
+const AGE_PENALTY_PER_DAY = 2;  // 古さの減点: 1日前 -2、2日前 -4
+const REC_MAX_AGE_H = 72;       // おすすめタブは3日以内の記事だけ
 
 function loadFb(){
   try { const f = JSON.parse(localStorage.getItem(FB_KEY)); if (f && f.votes) return f; } catch(e) {}
@@ -134,7 +136,7 @@ function score(){
     sc += it.fb;
     sc += Math.max(-2, Math.min(2, (srcPref[it.source]||0) * 0.3));
     let age_h = null;
-    if (it.date) { age_h = Math.max(0, (now - Date.parse(it.date)) / 36e5); sc -= Math.log1p(age_h / 12); }
+    if (it.date) { age_h = Math.max(0, (now - Date.parse(it.date)) / 36e5); sc -= AGE_PENALTY_PER_DAY * age_h / 24; }
     return {...it, score: Math.round(sc*100)/100, category: best || 'その他',
       matched: [...new Set(matched)].sort().slice(0,6), age_h,
       vote: FB.votes[it.link]?.vote || 0, saved: !!FB.saved[it.link], read: !!FB.read[it.link]};
@@ -170,6 +172,10 @@ function savedList(){
       vote: FB.votes[s.link]?.vote || 0, read: !!FB.read[s.link]});
 }
 
+function recOk(x){
+  return (x.age_h == null || x.age_h <= REC_MAX_AGE_H) && (!S.hideLow || x.score > 0);
+}
+
 function visible(){
   if (!S.data) return [];
   let xs = S.items;
@@ -177,7 +183,7 @@ function visible(){
     xs = savedList();
   } else {
     xs = xs.filter(x => x.vote >= 0);
-    if (S.hideLow && S.tab === 'rec') xs = xs.filter(x => x.score > 0);
+    if (S.tab === 'rec') xs = xs.filter(recOk);
     if (S.tab === 'new') xs = [...xs].sort((a,b) => (b.date||'').localeCompare(a.date||''));
   }
   if (S.cat !== 'すべて') xs = xs.filter(x => x.category === S.cat);
@@ -186,7 +192,7 @@ function visible(){
 }
 
 function renderChips(){
-  const base = S.items.filter(x => x.vote >= 0 && (!S.hideLow || S.tab !== 'rec' || x.score > 0));
+  const base = S.items.filter(x => x.vote >= 0 && (S.tab !== 'rec' || recOk(x)));
   const counts = {};
   base.forEach(x => counts[x.category] = (counts[x.category]||0) + 1);
   const cats = ['すべて', ...[...Object.keys(S.data.categories), 'その他'].filter(c => counts[c])];
