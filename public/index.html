@@ -56,6 +56,13 @@ main{padding:12px 0 60px}
 .prow button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:2px 10px;font-size:13px}
 .prow button:disabled{opacity:.3}
 .note{font-size:12px;color:var(--sub);margin:4px 0 12px}
+.tab .n{font-size:11px;margin-left:4px;opacity:.75}
+.seg{display:none;gap:6px;padding-bottom:10px}
+.seg.show{display:flex}
+.seg button{border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:3px 12px;font-size:12px}
+.seg button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.act.txt{font-size:12px;padding:3px 8px}
+.card.gone{opacity:.45}
 .row2{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .kw{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:4px;padding:0 5px}
 .acts{margin-left:auto;display:flex;gap:4px}
@@ -78,11 +85,16 @@ main{padding:12px 0 60px}
     <div class="tabs">
       <button class="tab on" data-tab="rec">おすすめ</button>
       <button class="tab" data-tab="new">新着</button>
-      <button class="tab" data-tab="saved">あとで読む</button>
+      <button class="tab" data-tab="saved">あとで読む<span class="n" id="savedN"></span></button>
     </div>
     <div class="tools">
       <input type="search" id="q" placeholder="キーワードで絞り込み">
       <label class="tog"><input type="checkbox" id="hideLow" checked>関連の薄い記事を隠す</label>
+    </div>
+    <div class="seg" id="seg">
+      <button data-seg="unread" class="on">未読</button>
+      <button data-seg="read">既読</button>
+      <button data-seg="archived">アーカイブ</button>
     </div>
     <div class="chips" id="chips"></div>
     <div class="panel" id="panel"></div>
@@ -93,13 +105,15 @@ main{padding:12px 0 60px}
   <div id="list"></div>
 </main>
 <script>
-// 記事は news.json（サーバー/Actionsが定期生成）、評価はこの端末の localStorage に保存し、採点はブラウザで行う
-const S = { data:null, items:[], tab:'rec', cat:'すべて', q:'', hideLow:true };
+// 記事は news.json（Actionsが定期生成）、評価はこの端末の localStorage に保存し、採点はブラウザで行う。
+// 👍👎🔖などを押しても一覧の並びは変えない（押した記事が消えたり動いたりしない）。並べ直すのは「更新」時だけ。
+const S = { data:null, items:[], tab:'rec', seg:'unread', cat:'すべて', q:'', hideLow:true, blocked:new Set() };
 const $ = s => document.querySelector(s);
 const FB_KEY = 'mynews.feedback.v1';
-const SAVE_SIGNAL = 0.5;  // 「あとで読む」は👍(1.0)より弱めの好反応
+const SAVE_SIGNAL = 0.5;        // 「あとで読む」は👍(1.0)より弱めの好反応
 const AGE_PENALTY_PER_DAY = 2;  // 古さの減点: 1日前 -2、2日前 -4
 const REC_MAX_AGE_H = 72;       // おすすめタブは3日以内の記事だけ
+const BLOCK_STREAK = 3;         // 同じ配信元に👎が直近3回続いたら、その配信元を表示しない
 
 function loadFb(){
   try { const f = JSON.parse(localStorage.getItem(FB_KEY)); if (f && f.votes) return f; } catch(e) {}
@@ -108,8 +122,9 @@ function loadFb(){
 let FB = loadFb();
 FB.catOrder ||= [];      // カテゴリの並び順
 FB.unblocked ||= {};     // 手動で戻した配信元 {source: 戻した日時}
+// あとで読む: {link: {title, source, link, at, category, readAt?, archivedAt?}}（期限なしで保持）
 function saveFb(){
-  // 既読は直近2000件だけ残す
+  // 一覧用の既読は直近2000件だけ残す（あとで読むの既読は saved 側に持つので消えない）
   const r = Object.entries(FB.read);
   if (r.length > 2000) FB.read = Object.fromEntries(r.sort((a,b)=>b[1].localeCompare(a[1])).slice(0,2000));
   localStorage.setItem(FB_KEY, JSON.stringify(FB));
@@ -126,8 +141,6 @@ function signals(){
     ...Object.values(FB.saved).map(v => [v.title||'', v.source||'', SAVE_SIGNAL]),
   ];
 }
-
-const BLOCK_STREAK = 3;  // 同じ配信元に👎が直近3回続いたら、その配信元を表示しない
 
 function blockedSources(){
   const by = {};
@@ -149,10 +162,11 @@ function catList(){
   return [...FB.catOrder.filter(c => all.includes(c)), ...all.filter(c => !FB.catOrder.includes(c))];
 }
 
+// 採点して並び順を確定する（スナップショット）。評価済みかどうかもこの時点の状態で固定する
 function score(){
-  const d = S.data, sig = signals(), adj = {}, srcPref = {};
+  const d = S.data, adj = {}, srcPref = {};
   const pats = Object.values(d.categories).flatMap(c => c.keywords).map(k => [k, kwRegex(k)]);
-  for (const [title, source, delta] of sig) {
+  for (const [title, source, delta] of signals()) {
     for (const [k, p] of pats) if (p.test(title)) adj[k] = (adj[k]||0) + delta;
     srcPref[source] = (srcPref[source]||0) + delta;
   }
@@ -172,10 +186,11 @@ function score(){
     sc += Math.max(-2, Math.min(2, (srcPref[it.source]||0) * 0.3));
     let age_h = null;
     if (it.date) { age_h = Math.max(0, (now - Date.parse(it.date)) / 36e5); sc -= AGE_PENALTY_PER_DAY * age_h / 24; }
+    const vote0 = FB.votes[it.link]?.vote || 0;
     return {...it, score: Math.round(sc*100)/100, category: best || 'その他',
-      matched: [...new Set(matched)].sort().slice(0,6), age_h,
-      vote: FB.votes[it.link]?.vote || 0, saved: !!FB.saved[it.link], read: !!FB.read[it.link]};
+      matched: [...new Set(matched)].sort().slice(0,6), age_h, vote0};
   }).sort((a,b) => b.score - a.score);
+  S.byLink = new Map(S.items.map(x => [x.link, x]));
 }
 
 async function load(){
@@ -200,90 +215,150 @@ function ago(h){
 
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+// 押した結果（今の状態）。並びや表示対象には使わず、ボタンの見た目だけに使う
+function live(link){
+  const sv = FB.saved[link];
+  return { vote: FB.votes[link]?.vote || 0, saved: !!sv,
+    read: sv ? !!sv.readAt : !!FB.read[link], archived: !!sv?.archivedAt };
+}
+
+function segOf(sv){ return sv.archivedAt ? 'archived' : sv.readAt ? 'read' : 'unread'; }
+
 function savedList(){
-  const live = new Map(S.items.map(x => [x.link, x]));
-  return Object.values(FB.saved).sort((a,b) => (b.at||'').localeCompare(a.at||''))
-    .map(s => live.get(s.link) || {...s, saved:true, category:'', matched:[], score:null, age_h:null,
-      vote: FB.votes[s.link]?.vote || 0, read: !!FB.read[s.link]});
+  return Object.values(FB.saved).filter(sv => segOf(sv) === S.seg)
+    .sort((a,b) => (b.at||'').localeCompare(a.at||''))
+    .map(sv => { const x = S.byLink.get(sv.link);
+      return x ? {...x} : {...sv, category: sv.category||'', matched:[], score:null, age_h:null}; });
 }
 
 function recOk(x){
-  return (x.age_h == null || x.age_h <= REC_MAX_AGE_H) && (!S.hideLow || x.score > 0);
+  return x.vote0 === 0 && (x.age_h == null || x.age_h <= REC_MAX_AGE_H) && (!S.hideLow || x.score > 0);
+}
+
+function tabBase(){
+  if (S.tab === 'saved') return S.savedSnap;
+  if (S.tab === 'rec') return S.items.filter(recOk);           // 👍👎済みはおすすめに出さない（更新時に反映）
+  return [...S.items.filter(x => x.vote0 >= 0)].sort((a,b) => (b.date||'').localeCompare(a.date||''));
 }
 
 function visible(){
-  if (!S.data) return [];
-  let xs = S.items;
-  if (S.tab === 'saved') {
-    xs = savedList();
-  } else {
-    xs = xs.filter(x => x.vote >= 0);
-    if (S.tab === 'rec') xs = xs.filter(recOk);
-    if (S.tab === 'new') xs = [...xs].sort((a,b) => (b.date||'').localeCompare(a.date||''));
-  }
+  let xs = tabBase();
   if (S.cat !== 'すべて') xs = xs.filter(x => x.category === S.cat);
   if (S.q) { const q = S.q.toLowerCase(); xs = xs.filter(x => (x.title + x.source).toLowerCase().includes(q)); }
   return xs;
 }
 
 function renderChips(){
-  const base = S.items.filter(x => x.vote >= 0 && (S.tab !== 'rec' || recOk(x)));
-  const counts = {};
+  const base = tabBase(), counts = {};
   base.forEach(x => counts[x.category] = (counts[x.category]||0) + 1);
   const cats = ['すべて', ...catList().filter(c => counts[c])];
   $('#chips').innerHTML = cats.map(c =>
     `<button class="chip ${c===S.cat?'on':''}" data-cat="${esc(c)}">${esc(c)}<small>${c==='すべて'?base.length:counts[c]}</small></button>`).join('');
 }
 
-function render(){
-  renderChips();
-  const xs = visible().slice(0, 200);
-  $('#list').innerHTML = xs.length ? xs.map(x => `
-    <article class="card ${x.read?'read':''}" data-link="${esc(x.link)}">
+function renderSavedCount(){
+  const vals = Object.values(FB.saved);
+  const n = vals.filter(v => !v.archivedAt).length;
+  $('#savedN').textContent = n ? n : '';
+  const c = {unread:0, read:0, archived:0}; vals.forEach(v => c[segOf(v)]++);
+  document.querySelectorAll('#seg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.seg === S.seg);
+    b.textContent = {unread:'未読', read:'既読', archived:'アーカイブ'}[b.dataset.seg] + ' ' + c[b.dataset.seg];
+  });
+}
+
+function cardHTML(x){
+  const L = live(x.link), inSaved = S.tab === 'saved';
+  return `<article class="card ${L.read?'read':''}" data-link="${esc(x.link)}">
       <div class="row1">
         ${x.category ? `<span class="cat">${esc(x.category)}</span>` : ''}
         <span>${esc(x.source||'')}</span><span>${ago(x.age_h)}</span>
-        ${x.score!=null ? `<span class="score" title="おすすめ度">${x.score.toFixed(1)}</span>` : ''}
+        ${x.score!=null && !inSaved ? `<span class="score" title="おすすめ度">${x.score.toFixed(1)}</span>` : ''}
       </div>
       <a class="title" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a>
       <div class="row2">
-        ${(x.matched||[]).map(k => `<span class="kw">${esc(k)}</span>`).join('')}
+        ${inSaved ? '' : (x.matched||[]).map(k => `<span class="kw">${esc(k)}</span>`).join('')}
         <span class="acts">
-          <button class="act ${x.vote>0?'on':''}" data-act="up" title="好き（似た記事を上位に）">👍</button>
-          <button class="act down ${x.vote<0?'on':''}" data-act="down" title="興味なし（似た記事を下位に）">👎</button>
-          <button class="act ${x.saved?'on':''}" data-act="save" title="あとで読む">🔖</button>
+          ${inSaved && L.saved ? `
+          <button class="act txt" data-act="read">${L.read ? '未読に戻す' : '既読にする'}</button>
+          <button class="act txt" data-act="archive">${L.archived ? 'アーカイブから戻す' : 'アーカイブ'}</button>` : ''}
+          <button class="act ${L.vote>0?'on':''}" data-act="up" title="好き（あとで読むにも入れる）">👍</button>
+          <button class="act down ${L.vote<0?'on':''}" data-act="down" title="興味なし">👎</button>
+          <button class="act ${L.saved?'on':''}" data-act="save" title="あとで読む">🔖</button>
         </span>
       </div>
-    </article>`).join('') : `<div class="empty">該当する記事はありません</div>`;
+    </article>`;
+}
+
+function render(){
+  if (!S.data) return;
+  if (S.tab === 'saved') S.savedSnap = savedList();   // タブ・区分を開いた時点の一覧で固定
+  $('#seg').classList.toggle('show', S.tab === 'saved');
+  $('label.tog').style.visibility = S.tab === 'rec' ? '' : 'hidden';
+  renderSavedCount();
+  renderChips();
+  const xs = visible().slice(0, 200);
+  $('#list').innerHTML = xs.length ? xs.map(cardHTML).join('')
+    : `<div class="empty">${S.tab === 'saved' ? 'この区分の記事はありません' : '該当する記事はありません'}</div>`;
+}
+
+// 押したカードだけ描き直す（一覧の並びはそのまま）
+function refreshCard(card, x){
+  const tmp = document.createElement('div'); tmp.innerHTML = cardHTML(x);
+  card.replaceWith(tmp.firstElementChild);
+  renderSavedCount();
+}
+
+function addSaved(link, x, at){
+  FB.saved[link] = {title:x.title, source:x.source, link, at, category:x.category||''};
 }
 
 $('#list').addEventListener('click', e => {
   const card = e.target.closest('.card'); if (!card) return;
   const link = card.dataset.link;
-  const it = S.items.find(x => x.link === link) || FB.saved[link];
-  if (!it) return;
+  const x = S.byLink.get(link) || (FB.saved[link] && {...FB.saved[link], matched:[], score:null, age_h:null});
+  if (!x) return;
   const at = new Date().toISOString();
-  const meta = {title:it.title, source:it.source, at};
-  if (e.target.closest('a.title')) { FB.read[link] = at; saveFb(); card.classList.add('read'); return; }
+  if (e.target.closest('a.title')) {
+    FB.read[link] = at;
+    if (FB.saved[link] && !FB.saved[link].readAt) FB.saved[link].readAt = at;
+    saveFb(); refreshCard(card, x); return;
+  }
   const a = e.target.closest('.act'); if (!a) return;
-  if (a.dataset.act === 'save') {
-    if (FB.saved[link]) delete FB.saved[link]; else FB.saved[link] = {...meta, link};
-  } else {
-    const v = a.dataset.act === 'up' ? 1 : -1;
-    if ((FB.votes[link]?.vote || 0) === v) delete FB.votes[link]; else FB.votes[link] = {...meta, vote:v};
+  const sv = FB.saved[link];
+  switch (a.dataset.act) {
+    case 'save':
+      if (sv) delete FB.saved[link]; else addSaved(link, x, at);
+      break;
+    case 'up': case 'down': {
+      const v = a.dataset.act === 'up' ? 1 : -1;
+      if ((FB.votes[link]?.vote || 0) === v) delete FB.votes[link];
+      else {
+        FB.votes[link] = {title:x.title, source:x.source, at, vote:v};
+        if (v > 0 && !sv) addSaved(link, x, at);        // 👍したら「あとで読む」にも入れる
+      }
+      break;
+    }
+    case 'read':
+      if (sv) { if (sv.readAt) delete sv.readAt; else sv.readAt = at; }
+      break;
+    case 'archive':
+      if (sv) { if (sv.archivedAt) delete sv.archivedAt; else sv.archivedAt = at; }
+      break;
   }
   saveFb();
-  score(); render();   // 学習結果を反映して並べ直す
+  refreshCard(card, x);
 });
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t===b));
-  S.tab = b.dataset.tab; S.cat = 'すべて'; render();
+  S.tab = b.dataset.tab; S.cat = 'すべて'; render(); window.scrollTo(0, 0);
 });
+$('#seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.seg = b.dataset.seg; S.cat = 'すべて'; render(); } });
 $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { S.cat = c.dataset.cat; render(); } });
 $('#q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
 $('#hideLow').onchange = e => { S.hideLow = e.target.checked; render(); };
-$('#refresh').onclick = () => load();
+$('#refresh').onclick = () => { load(); window.scrollTo(0, 0); };
 
 function renderPanel(){
   const cats = catList();
@@ -295,7 +370,7 @@ function renderPanel(){
       <button data-mv="${i}" data-d="1" ${i===cats.length-1?'disabled':''}>↓</button></div>`).join('')}
     <h2 style="margin-top:14px">表示しない配信元</h2>
     ${blocked.length ? blocked.map(b => `<div class="prow"><span>${esc(b)}</span><button data-unblock="${esc(b)}">戻す</button></div>`).join('')
-      : '<p class="note">なし（👎が3回続いた配信元はここに入り、記事が出なくなります）</p>'}`;
+      : '<p class="note">なし（👎が3回続いた配信元は「更新」時にここに入り、記事が出なくなります）</p>'}`;
 }
 $('#gear').onclick = () => { if (!S.data) return; $('#panel').classList.toggle('open'); renderPanel(); };
 $('#panel').addEventListener('click', e => {
@@ -304,14 +379,12 @@ $('#panel').addEventListener('click', e => {
     const cats = catList(), i = +b.dataset.mv, j = i + +b.dataset.d;
     [cats[i], cats[j]] = [cats[j], cats[i]];
     FB.catOrder = cats;
+    saveFb(); renderChips();
   } else if (b.dataset.unblock != null) {
     FB.unblocked[b.dataset.unblock] = new Date().toISOString();
+    saveFb(); score(); render();
   }
-  saveFb(); score(); render(); renderPanel();
-});
-document.addEventListener('visibilitychange', () => {
-  // アプリに戻ってきたら、30分以上前のデータなら読み直す
-  if (!document.hidden && S.data && Date.now() - Date.parse(S.data.fetched_at) > 30*60e3) load();
+  renderPanel();
 });
 load();
 </script>
