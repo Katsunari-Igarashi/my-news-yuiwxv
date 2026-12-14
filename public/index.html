@@ -119,6 +119,16 @@ const SAVE_SIGNAL = 0.5;        // 「あとで読む」は👍(1.0)より弱め
 const AGE_PENALTY_PER_DAY = 2;  // 古さの減点: 1日前 -2、2日前 -4
 const REC_MAX_AGE_H = 72;       // おすすめタブは3日以内の記事だけ
 const BLOCK_STREAK = 3;         // 同じ配信元に👎が直近3回続いたら、その配信元を表示しない
+const HISTORY_SIGNAL = 0.2;     // 閲覧履歴は🔖(0.5)よりさらに弱い好反応
+const HISTORY_DAYS = 90;        // 直近90日分だけ使う
+const HISTORY_MAX = 1500;
+// 閲覧履歴のうち、ニュース記事とみなすサイト（news.json の配信元のドメインに加えて）
+const NEWS_HOSTS = ['newspicks.com','nikkei.com','toyokeizai.net','diamond.jp','diamond-rm.net','president.jp',
+  'businessinsider.jp','itmedia.co.jp','bunshun.jp','gendai.media','nhk.or.jp','bloomberg.co.jp','jp.reuters.com',
+  'news.yahoo.co.jp','asahi.com','mainichi.jp','yomiuri.co.jp','sankei.com','jiji.com','kyodonews.jp','nikkan-gendai.com',
+  'forbesjapan.com','wired.jp','gizmodo.jp','techcrunch.com','bridge-salon.jp','thebridge.jp','xtrend.nikkei.com',
+  'xtech.nikkei.com','fashionsnap.com','wwdjapan.com','ryutsuu.biz','foodrink-news.com','note.com','prtimes.jp',
+  'sbbit.jp','markezine.jp','agenda-note.com','logmi.jp','jbpress.ismedia.jp','shueisha.online','news.livedoor.com'];
 
 function loadFb(){
   try { const f = JSON.parse(localStorage.getItem(FB_KEY)); if (f && f.votes) return f; } catch(e) {}
@@ -128,6 +138,8 @@ let FB = loadFb();
 FB.catOrder ||= [];      // カテゴリの並び順
 FB.unblocked ||= {};     // 手動で戻した配信元 {source: 戻した日時}
 FB.cleared ||= {};       // 一括クリアで一覧から消した記事 {link: 日時}
+FB.history ||= {};       // 閲覧履歴から取り込んだニュース記事 {url: {title, at}}
+FB.historyImportedAt ||= '';
 // あとで読む: {link: {title, source, link, at, category, archivedAt?}}（未読・アーカイブとも期限なしで保持）
 function saveFb(){
   // 一覧用の既読は直近2000件だけ残す（あとで読むの既読は saved 側に持つので消えない）
@@ -147,6 +159,7 @@ function signals(){
   return [
     ...Object.values(FB.votes).map(v => [v.title, v.source||'', v.vote > 0 ? 1 : -1]),
     ...Object.values(FB.saved).map(v => [v.title||'', v.source||'', SAVE_SIGNAL]),
+    ...Object.values(FB.history).map(v => [v.title||'', '', HISTORY_SIGNAL]),
   ];
 }
 
@@ -428,8 +441,49 @@ function renderPanel(){
       <button data-mv="${i}" data-d="1" ${i===cats.length-1?'disabled':''}>↓</button></div>`).join('')}
     <h2 style="margin-top:14px">表示しない配信元</h2>
     ${blocked.length ? blocked.map(b => `<div class="prow"><span>${esc(b)}</span><button data-unblock="${esc(b)}">戻す</button></div>`).join('')
-      : '<p class="note">なし（👎が3回続いた配信元は「更新」時にここに入り、記事が出なくなります）</p>'}`;
+      : '<p class="note">なし（👎が3回続いた配信元は「更新」時にここに入り、記事が出なくなります）</p>'}
+    <h2 style="margin-top:14px">閲覧履歴から学習</h2>
+    <p class="note">Google Takeout で書き出した Chrome の閲覧履歴（BrowserHistory.json）を選ぶと、直近${HISTORY_DAYS}日に読んだニュース記事のタイトルを弱い好反応として学習します。ファイルはこの端末の中だけで処理し、どこにも送りません。</p>
+    <div class="prow"><span>${Object.keys(FB.history).length ? `取り込み済み ${Object.keys(FB.history).length}件（${new Date(FB.historyImportedAt).toLocaleDateString('ja-JP')}）` : '未取り込み'}</span>
+      <button id="histPick">ファイルを選ぶ</button>
+      ${Object.keys(FB.history).length ? '<button id="histClear">削除</button>' : ''}</div>
+    <p class="note" id="histMsg"></p>`;
 }
+// Takeout の Chrome 閲覧履歴（{"Browser History":[{title,url,time_usec},...]}）からニュース記事だけ取り込む
+function importHistory(text){
+  let data; try { data = JSON.parse(text); } catch(e) { return {error:'JSON として読めませんでした'}; }
+  const rows = data['Browser History'] || data.browserHistory || (Array.isArray(data) ? data : null);
+  if (!rows) return {error:'Chrome の閲覧履歴ファイル（BrowserHistory.json）ではないようです'};
+  const hosts = new Set(NEWS_HOSTS);
+  for (const it of S.data?.items || []) { try { hosts.add(new URL(it.link).hostname.replace(/^www\./,'')); } catch(e) {} }
+  hosts.delete('news.google.com');
+  const isNews = h => { h = h.replace(/^www\./,''); for (const n of hosts) if (h === n || h.endsWith('.' + n)) return true; return false; };
+  const since = Date.now() - HISTORY_DAYS * 864e5;
+  let added = 0;
+  for (const r of rows) {
+    const url = r.url, title = (r.title || '').trim(), t = Number(r.time_usec) / 1000;
+    if (!url || title.length < 12 || !(t >= since)) continue;
+    let u; try { u = new URL(url); } catch(e) { continue; }
+    if (!/^https?:$/.test(u.protocol) || u.pathname.length < 2 || !isNews(u.hostname)) continue;
+    const key = u.origin + u.pathname;
+    if (!FB.history[key]) added++;
+    FB.history[key] = {title, at: new Date(t).toISOString()};
+  }
+  const all = Object.entries(FB.history).sort((a,b) => b[1].at.localeCompare(a[1].at));
+  FB.history = Object.fromEntries(all.filter(([,v]) => Date.parse(v.at) >= since).slice(0, HISTORY_MAX));
+  FB.historyImportedAt = new Date().toISOString();
+  saveFb();
+  return {added, total: Object.keys(FB.history).length, scanned: rows.length};
+}
+const histInput = Object.assign(document.createElement('input'), {type:'file', accept:'.json,application/json'});
+histInput.onchange = async () => {
+  const f = histInput.files[0]; histInput.value = ''; if (!f) return;
+  const res = importHistory(await f.text());
+  renderPanel();
+  $('#histMsg').textContent = res.error ? '⚠️ ' + res.error
+    : `履歴${res.scanned}件のうち、ニュース記事を${res.added}件追加しました（合計${res.total}件）。「更新」を押すと並びに反映されます。`;
+};
+
 $('#gear').onclick = () => { if (!S.data) return; $('#panel').classList.toggle('open'); renderPanel(); };
 $('#panel').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -438,6 +492,11 @@ $('#panel').addEventListener('click', e => {
     [cats[i], cats[j]] = [cats[j], cats[i]];
     FB.catOrder = cats;
     saveFb(); renderChips();
+  } else if (b.id === 'histPick') {
+    histInput.click(); return;
+  } else if (b.id === 'histClear') {
+    if (!confirm('取り込んだ閲覧履歴を削除しますか？')) return;
+    FB.history = {}; FB.historyImportedAt = ''; saveFb();
   } else if (b.dataset.unblock != null) {
     FB.unblocked[b.dataset.unblock] = new Date().toISOString();
     saveFb(); score(); render();
