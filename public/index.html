@@ -62,6 +62,9 @@ main{padding:12px 0 60px}
 .seg button{border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:3px 12px;font-size:12px}
 .seg button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .act.txt{font-size:12px;padding:3px 8px}
+.bulk{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:3px 12px;font-size:12px}
+.tools .bulk{margin-left:0;white-space:nowrap}
+main{touch-action:pan-y}
 .card.gone{opacity:.45}
 .row2{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .kw{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:4px;padding:0 5px}
@@ -90,11 +93,12 @@ main{padding:12px 0 60px}
     <div class="tools">
       <input type="search" id="q" placeholder="キーワードで絞り込み">
       <label class="tog"><input type="checkbox" id="hideLow" checked>関連の薄い記事を隠す</label>
+      <button class="bulk" id="clearAll" title="表示中の記事を一覧から消す">一括クリア</button>
     </div>
     <div class="seg" id="seg">
       <button data-seg="unread" class="on">未読</button>
-      <button data-seg="read">既読</button>
       <button data-seg="archived">アーカイブ</button>
+      <button class="bulk" id="archiveAll">すべてアーカイブ</button>
     </div>
     <div class="chips" id="chips"></div>
     <div class="panel" id="panel"></div>
@@ -122,11 +126,14 @@ function loadFb(){
 let FB = loadFb();
 FB.catOrder ||= [];      // カテゴリの並び順
 FB.unblocked ||= {};     // 手動で戻した配信元 {source: 戻した日時}
-// あとで読む: {link: {title, source, link, at, category, readAt?, archivedAt?}}（期限なしで保持）
+FB.cleared ||= {};       // 一括クリアで一覧から消した記事 {link: 日時}
+// あとで読む: {link: {title, source, link, at, category, archivedAt?}}（未読・アーカイブとも期限なしで保持）
 function saveFb(){
   // 一覧用の既読は直近2000件だけ残す（あとで読むの既読は saved 側に持つので消えない）
   const r = Object.entries(FB.read);
   if (r.length > 2000) FB.read = Object.fromEntries(r.sort((a,b)=>b[1].localeCompare(a[1])).slice(0,2000));
+  const c = Object.entries(FB.cleared);
+  if (c.length > 5000) FB.cleared = Object.fromEntries(c.sort((a,b)=>b[1].localeCompare(a[1])).slice(0,5000));
   localStorage.setItem(FB_KEY, JSON.stringify(FB));
 }
 
@@ -219,10 +226,10 @@ function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&l
 function live(link){
   const sv = FB.saved[link];
   return { vote: FB.votes[link]?.vote || 0, saved: !!sv,
-    read: sv ? !!sv.readAt : !!FB.read[link], archived: !!sv?.archivedAt };
+    read: !!FB.read[link], archived: !!sv?.archivedAt };
 }
 
-function segOf(sv){ return sv.archivedAt ? 'archived' : sv.readAt ? 'read' : 'unread'; }
+function segOf(sv){ return sv.archivedAt ? 'archived' : 'unread'; }
 
 function savedList(){
   return Object.values(FB.saved).filter(sv => segOf(sv) === S.seg)
@@ -237,8 +244,8 @@ function recOk(x){
 
 function tabBase(){
   if (S.tab === 'saved') return S.savedSnap;
-  if (S.tab === 'rec') return S.items.filter(recOk);           // 👍👎済みはおすすめに出さない（更新時に反映）
-  return [...S.items.filter(x => x.vote0 >= 0)].sort((a,b) => (b.date||'').localeCompare(a.date||''));
+  if (S.tab === 'rec') return S.items.filter(x => recOk(x) && !FB.cleared[x.link]);           // 👍👎済みはおすすめに出さない（更新時に反映）
+  return [...S.items.filter(x => x.vote0 >= 0 && !FB.cleared[x.link])].sort((a,b) => (b.date||'').localeCompare(a.date||''));
 }
 
 function visible(){
@@ -260,10 +267,11 @@ function renderSavedCount(){
   const vals = Object.values(FB.saved);
   const n = vals.filter(v => !v.archivedAt).length;
   $('#savedN').textContent = n ? n : '';
-  const c = {unread:0, read:0, archived:0}; vals.forEach(v => c[segOf(v)]++);
-  document.querySelectorAll('#seg button').forEach(b => {
+  const c = {unread:0, archived:0}; vals.forEach(v => c[segOf(v)]++);
+  $('#archiveAll').style.display = S.seg === 'unread' && c.unread ? '' : 'none';
+  document.querySelectorAll('#seg button[data-seg]').forEach(b => {
     b.classList.toggle('on', b.dataset.seg === S.seg);
-    b.textContent = {unread:'未読', read:'既読', archived:'アーカイブ'}[b.dataset.seg] + ' ' + c[b.dataset.seg];
+    b.textContent = {unread:'未読', archived:'アーカイブ'}[b.dataset.seg] + ' ' + c[b.dataset.seg];
   });
 }
 
@@ -280,8 +288,7 @@ function cardHTML(x){
         ${inSaved ? '' : (x.matched||[]).map(k => `<span class="kw">${esc(k)}</span>`).join('')}
         <span class="acts">
           ${inSaved && L.saved ? `
-          <button class="act txt" data-act="read">${L.read ? '未読に戻す' : '既読にする'}</button>
-          <button class="act txt" data-act="archive">${L.archived ? 'アーカイブから戻す' : 'アーカイブ'}</button>` : ''}
+          <button class="act txt" data-act="archive">${L.archived ? '未読に戻す' : 'アーカイブ'}</button>` : ''}
           <button class="act ${L.vote>0?'on':''}" data-act="up" title="好き（あとで読むにも入れる）">👍</button>
           <button class="act down ${L.vote<0?'on':''}" data-act="down" title="興味なし">👎</button>
           <button class="act ${L.saved?'on':''}" data-act="save" title="あとで読む">🔖</button>
@@ -295,6 +302,7 @@ function render(){
   if (S.tab === 'saved') S.savedSnap = savedList();   // タブ・区分を開いた時点の一覧で固定
   $('#seg').classList.toggle('show', S.tab === 'saved');
   $('label.tog').style.visibility = S.tab === 'rec' ? '' : 'hidden';
+  $('#clearAll').style.display = S.tab === 'saved' ? 'none' : '';
   renderSavedCount();
   renderChips();
   const xs = visible().slice(0, 200);
@@ -321,7 +329,6 @@ $('#list').addEventListener('click', e => {
   const at = new Date().toISOString();
   if (e.target.closest('a.title')) {
     FB.read[link] = at;
-    if (FB.saved[link] && !FB.saved[link].readAt) FB.saved[link].readAt = at;
     saveFb(); refreshCard(card, x); return;
   }
   const a = e.target.closest('.act'); if (!a) return;
@@ -339,22 +346,58 @@ $('#list').addEventListener('click', e => {
       }
       break;
     }
-    case 'read':
-      if (sv) { if (sv.readAt) delete sv.readAt; else sv.readAt = at; }
-      break;
     case 'archive':
+      // アーカイブ（または未読に戻す）は、今の一覧からすぐ消す
       if (sv) { if (sv.archivedAt) delete sv.archivedAt; else sv.archivedAt = at; }
-      break;
+      saveFb(); card.remove(); renderSavedCount(); emptyCheck();
+      return;
   }
   saveFb();
   refreshCard(card, x);
 });
 
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t===b));
-  S.tab = b.dataset.tab; S.cat = 'すべて'; render(); window.scrollTo(0, 0);
-});
-$('#seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.seg = b.dataset.seg; S.cat = 'すべて'; render(); } });
+const TABS = ['rec', 'new', 'saved'];
+function setTab(tab){
+  S.tab = tab; S.cat = 'すべて';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
+  render(); window.scrollTo(0, 0);
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+// 記事一覧エリアを左右にスワイプしてタブを切り替える
+let touch = null;
+$('main').addEventListener('touchstart', e => {
+  const t = e.touches[0]; touch = e.touches.length === 1 ? {x:t.clientX, y:t.clientY, at:Date.now()} : null;
+}, {passive:true});
+$('main').addEventListener('touchend', e => {
+  if (!touch) return;
+  const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y, dt = Date.now() - touch.at;
+  touch = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || dt > 700) return;
+  const i = TABS.indexOf(S.tab) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < TABS.length) setTab(TABS[i]);
+}, {passive:true});
+
+function emptyCheck(){
+  if (!document.querySelector('#list .card'))
+    $('#list').innerHTML = `<div class="empty">${S.tab === 'saved' ? 'この区分の記事はありません' : '該当する記事はありません'}</div>`;
+}
+
+$('#archiveAll').onclick = () => {
+  const xs = visible().filter(x => FB.saved[x.link] && !FB.saved[x.link].archivedAt);
+  if (!xs.length || !confirm(`表示中の${xs.length}件をアーカイブしますか？`)) return;
+  const at = new Date().toISOString();
+  xs.forEach(x => FB.saved[x.link].archivedAt = at);
+  saveFb(); render(); window.scrollTo(0, 0);
+};
+$('#clearAll').onclick = () => {
+  const xs = visible();
+  if (!xs.length || !confirm(`表示中の${xs.length}件を一覧から消しますか？\n（あとで読むと学習には影響しません。新しい記事は今後も表示されます）`)) return;
+  const at = new Date().toISOString();
+  xs.forEach(x => FB.cleared[x.link] = at);
+  saveFb(); render(); window.scrollTo(0, 0);
+};
+$('#seg').addEventListener('click', e => { const b = e.target.closest('button[data-seg]'); if (b) { S.seg = b.dataset.seg; S.cat = 'すべて'; render(); } });
 $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { S.cat = c.dataset.cat; render(); } });
 $('#q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
 $('#hideLow').onchange = e => { S.hideLow = e.target.checked; render(); };
