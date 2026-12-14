@@ -98,7 +98,8 @@ main{touch-action:pan-y}
     <div class="seg" id="seg">
       <button data-seg="unread" class="on">未読</button>
       <button data-seg="archived">アーカイブ</button>
-      <button class="bulk" id="archiveAll">すべてアーカイブ</button>
+      <button class="bulk" id="openAll" title="iPhoneのショートカット「MyNewsOpen」で全件を新しいタブで開く">まとめて開く</button>
+      <button class="bulk" id="archiveAll" style="margin-left:0">すべてアーカイブ</button>
     </div>
     <div class="chips" id="chips"></div>
     <div class="panel" id="panel"></div>
@@ -268,7 +269,7 @@ function renderSavedCount(){
   const n = vals.filter(v => !v.archivedAt).length;
   $('#savedN').textContent = n ? n : '';
   const c = {unread:0, archived:0}; vals.forEach(v => c[segOf(v)]++);
-  $('#archiveAll').style.display = S.seg === 'unread' && c.unread ? '' : 'none';
+  $('#archiveAll').style.display = $('#openAll').style.display = S.seg === 'unread' && c.unread ? '' : 'none';
   document.querySelectorAll('#seg button[data-seg]').forEach(b => {
     b.classList.toggle('on', b.dataset.seg === S.seg);
     b.textContent = {unread:'未読', archived:'アーカイブ'}[b.dataset.seg] + ' ' + c[b.dataset.seg];
@@ -382,6 +383,15 @@ function emptyCheck(){
   if (!document.querySelector('#list .card'))
     $('#list').innerHTML = `<div class="empty">${S.tab === 'saved' ? 'この区分の記事はありません' : '該当する記事はありません'}</div>`;
 }
+
+// iPhoneのショートカット「MyNewsOpen」（入力からURLを取得 → URLを開く）に、未読記事のURLを改行区切りで渡す
+const SHORTCUT_NAME = 'MyNewsOpen';
+$('#openAll').onclick = () => {
+  const links = visible().filter(x => FB.saved[x.link] && !FB.saved[x.link].archivedAt).map(x => x.link);
+  if (!links.length) return;
+  location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT_NAME)
+    + '&input=text&text=' + encodeURIComponent(links.join('\n'));
+};
 
 $('#archiveAll').onclick = () => {
   const xs = visible().filter(x => FB.saved[x.link] && !FB.saved[x.link].archivedAt);
