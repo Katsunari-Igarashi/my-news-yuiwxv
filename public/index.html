@@ -501,14 +501,16 @@ async function readHistoryZip(buf){
   return await new Response(stream).text();
 }
 
-const histInput = Object.assign(document.createElement('input'), {type:'file', accept:'.json,.zip,application/json,application/zip'});
+// accept を付けると iPhone で zip が選べない（半透明になる）ことがあるため、種類は絞らず中身で判定する
+const histInput = Object.assign(document.createElement('input'), {type:'file'});
 histInput.onchange = async () => {
   const f = histInput.files[0]; histInput.value = ''; if (!f) return;
   $('#histMsg').textContent = '読み込み中…';
   let res;
   try {
-    const isZip = /\.zip$/i.test(f.name) || f.type.includes('zip');
-    res = importHistory(isZip ? await readHistoryZip(await f.arrayBuffer()) : await f.text());
+    const buf = await f.arrayBuffer();
+    const isZip = new DataView(buf).byteLength > 4 && new DataView(buf).getUint32(0, true) === 0x04034b50;  // 先頭が PK\x03\x04 なら zip
+    res = importHistory(isZip ? await readHistoryZip(buf) : new TextDecoder().decode(buf));
   } catch(err) { res = {error: err.message}; }
   renderPanel();
   $('#histMsg').textContent = res.error ? '⚠️ ' + res.error
