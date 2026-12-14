@@ -443,7 +443,7 @@ function renderPanel(){
     ${blocked.length ? blocked.map(b => `<div class="prow"><span>${esc(b)}</span><button data-unblock="${esc(b)}">戻す</button></div>`).join('')
       : '<p class="note">なし（👎が3回続いた配信元は「更新」時にここに入り、記事が出なくなります）</p>'}
     <h2 style="margin-top:14px">閲覧履歴から学習</h2>
-    <p class="note">Google Takeout で書き出した Chrome の閲覧履歴（BrowserHistory.json）を選ぶと、直近${HISTORY_DAYS}日に読んだニュース記事のタイトルを弱い好反応として学習します。ファイルはこの端末の中だけで処理し、どこにも送りません。</p>
+    <p class="note">Google Takeout で書き出した zip（解凍不要）か、その中の BrowserHistory.json を選ぶと、直近${HISTORY_DAYS}日に読んだニュース記事のタイトルを弱い好反応として学習します。ファイルはこの端末の中だけで処理し、どこにも送りません。</p>
     <div class="prow"><span>${Object.keys(FB.history).length ? `取り込み済み ${Object.keys(FB.history).length}件（${new Date(FB.historyImportedAt).toLocaleDateString('ja-JP')}）` : '未取り込み'}</span>
       <button id="histPick">ファイルを選ぶ</button>
       ${Object.keys(FB.history).length ? '<button id="histClear">削除</button>' : ''}</div>
@@ -475,10 +475,41 @@ function importHistory(text){
   saveFb();
   return {added, total: Object.keys(FB.history).length, scanned: rows.length};
 }
-const histInput = Object.assign(document.createElement('input'), {type:'file', accept:'.json,application/json'});
+// Takeout の zip を解凍せずに読む（中の Chrome/BrowserHistory.json を探して展開）
+async function readHistoryZip(buf){
+  const v = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('zip ファイルとして読めませんでした（ダウンロードが途中で切れている可能性があります）');
+  const count = v.getUint16(eocd + 10, true);
+  let p = v.getUint32(eocd + 16, true);
+  const entries = [];
+  for (let n = 0; n < count && v.getUint32(p, true) === 0x02014b50; n++) {
+    const nameLen = v.getUint16(p + 28, true), extraLen = v.getUint16(p + 30, true), cmtLen = v.getUint16(p + 32, true);
+    entries.push({ method: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), off: v.getUint32(p + 42, true),
+      name: new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen)) });
+    p += 46 + nameLen + extraLen + cmtLen;
+  }
+  const e = entries.find(e => /BrowserHistory\.json$/i.test(e.name))
+         || entries.find(e => /Chrome\/.*(History|履歴).*\.json$/i.test(e.name));
+  if (!e) throw new Error('zip の中に Chrome の閲覧履歴（BrowserHistory.json）が見つかりませんでした。Takeout で「Chrome」の「履歴」を選んだか確認してください');
+  const start = e.off + 30 + v.getUint16(e.off + 26, true) + v.getUint16(e.off + 28, true);
+  const raw = u8.subarray(start, start + e.size);
+  if (e.method === 0) return new TextDecoder().decode(raw);
+  if (e.method !== 8) throw new Error('この zip の圧縮形式には対応していません');
+  const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(stream).text();
+}
+
+const histInput = Object.assign(document.createElement('input'), {type:'file', accept:'.json,.zip,application/json,application/zip'});
 histInput.onchange = async () => {
   const f = histInput.files[0]; histInput.value = ''; if (!f) return;
-  const res = importHistory(await f.text());
+  $('#histMsg').textContent = '読み込み中…';
+  let res;
+  try {
+    const isZip = /\.zip$/i.test(f.name) || f.type.includes('zip');
+    res = importHistory(isZip ? await readHistoryZip(await f.arrayBuffer()) : await f.text());
+  } catch(err) { res = {error: err.message}; }
   renderPanel();
   $('#histMsg').textContent = res.error ? '⚠️ ' + res.error
     : `履歴${res.scanned}件のうち、ニュース記事を${res.added}件追加しました（合計${res.total}件）。「更新」を押すと並びに反映されます。`;
