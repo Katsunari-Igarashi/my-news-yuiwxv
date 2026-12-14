@@ -356,7 +356,6 @@ $('#list').addEventListener('click', e => {
   refreshCard(card, x);
 });
 
-const TABS = ['rec', 'new', 'saved'];
 function setTab(tab){
   S.tab = tab; S.cat = 'すべて';
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
@@ -364,7 +363,7 @@ function setTab(tab){
 }
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
-// 記事一覧エリアを左右にスワイプしてタブを切り替える
+// 記事一覧エリアを左右にスワイプしてカテゴリ（すべて・起業…）を切り替える
 let touch = null;
 $('main').addEventListener('touchstart', e => {
   const t = e.touches[0]; touch = e.touches.length === 1 ? {x:t.clientX, y:t.clientY, at:Date.now()} : null;
@@ -374,8 +373,9 @@ $('main').addEventListener('touchend', e => {
   const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y, dt = Date.now() - touch.at;
   touch = null;
   if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || dt > 700) return;
-  const i = TABS.indexOf(S.tab) + (dx < 0 ? 1 : -1);
-  if (i >= 0 && i < TABS.length) setTab(TABS[i]);
+  const cats = [...document.querySelectorAll('#chips .chip')].map(c => c.dataset.cat);
+  const i = cats.indexOf(S.cat) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < cats.length) setCat(cats[i]);
 }, {passive:true});
 
 function emptyCheck(){
@@ -398,7 +398,12 @@ $('#clearAll').onclick = () => {
   saveFb(); render(); window.scrollTo(0, 0);
 };
 $('#seg').addEventListener('click', e => { const b = e.target.closest('button[data-seg]'); if (b) { S.seg = b.dataset.seg; S.cat = 'すべて'; render(); } });
-$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { S.cat = c.dataset.cat; render(); } });
+function setCat(cat){
+  S.cat = cat; render(); window.scrollTo(0, 0);
+  // 選んだカテゴリが見えるように横スクロール
+  document.querySelector('#chips .chip.on')?.scrollIntoView({inline:'center', block:'nearest'});
+}
+$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) setCat(c.dataset.cat); });
 $('#q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
 $('#hideLow').onchange = e => { S.hideLow = e.target.checked; render(); };
 $('#refresh').onclick = () => { load(); window.scrollTo(0, 0); };
